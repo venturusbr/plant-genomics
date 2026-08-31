@@ -1,0 +1,16 @@
+# Python environment
+.genomics/
+
+# Python Caches
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Checkpoints and caches from Jupyter Notebook
+.ipynb_checkpoints/
+
+#IDE Configurations
+.vscode/
+.idea/
+.DS_Store
