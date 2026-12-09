@@ -1,8 +1,14 @@
+import os
+from sys import prefix
+
 import numpy as np
 from functools import partial
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import ProcessPoolExecutor
+
 from bloqade.analog.ir.location import start
+from bloqade.analog.task.exclusive import ExclusiveRemoteTask
+import bloqade.analog
 
 class Task():
     def build_task(QRC_parameters, xs1, encoding, assing):
@@ -192,3 +198,80 @@ class Embeddings():
                 results.extend(f.result())  # Flatten results as batches retornam listas
         
         return np.array(results)
+
+    @staticmethod
+    def run_submission(xs, QRC_parameters, nshots=60, encoding='local', assing="quera"):
+
+        os.environ['ZAPIER_WEBHOOK_KEY'] = "" # Replace with your own magic key here
+
+        dynamics = []
+        for x in xs:
+            program = Task.build_task(QRC_parameters, x, encoding, assing)
+
+            batch = program.quera.custom().run_async(shots=nshots, RemoteTask=ExclusiveRemoteTask)
+            batch.pull() # Blocking, wait until all of the tasks are complete.
+            report = batch.report()
+            embedding = Task.process_results(QRC_parameters, report)
+            dynamics.append(embedding)
+
+        return np.array(dynamics)
+
+    @staticmethod
+    def run_submission_parallel(xs, QRC_parameters, nshots=60, encoding='local', assing="quera", prefix="base", output_dir="results2"):
+
+        os.environ['ZAPIER_WEBHOOK_KEY'] = "" # Replace with your own magic key here
+
+        os.makedirs(output_dir, exist_ok=True)
+        files = []
+
+        for i, x in enumerate(xs):
+            
+            filename = f"{prefix}_embedding_{i}.json"
+            filepath = os.path.join(output_dir, filename)
+
+            program = Task.build_task(QRC_parameters, x, encoding, assing)
+            batch = program.parallelize(25).quera.custom().run_async(shots=int(nshots/4), RemoteTask=ExclusiveRemoteTask)
+
+            bloqade.analog.save(batch, filepath)
+            files.append(filepath)
+            
+        return files
+
+    @staticmethod
+    def run_recovery(num_files, QRC_parameters, prefix="base", output_dir="results2", pull=False):
+
+        os.environ['ZAPIER_WEBHOOK_KEY'] = "" # Replace with your own magic key here
+        
+        dynamics = []
+        for i in range(num_files):
+            
+            filepath = os.path.join(output_dir, f"{prefix}_embedding_{i}.json")
+            
+            batch = bloqade.analog.load(filepath)
+            if pull:
+                #batch.pull() # Blocking, wait until all of the tasks are complete.
+                batch.fetch() # Blocking, wait until all of the tasks are complete.
+                bloqade.analog.save(batch, filepath)
+            report = batch.report()
+            embedding = Task.process_results_parallel(QRC_parameters, report)
+            dynamics.append(embedding)
+
+        return np.array(dynamics)
+
+    def run_submission_batch(xs, QRC_parameters, nshots=50, encoding='local', assing="quera", batch_size=4, safety_distance=25.0):
+        
+        os.environ['ZAPIER_WEBHOOK_KEY'] = "" # Replace with your own magic key here
+        dynamics = []
+        
+        for i in range(0, len(xs), batch_size):
+            xs_chunk = xs[i : i + batch_size]
+            
+            program = Task.build_task(QRC_parameters, xs_chunk, encoding, assing, safety_distance=safety_distance, batch_size=batch_size)
+            batch = program.quera.custom().run_async(shots=nshots, RemoteTask=ExclusiveRemoteTask)
+            batch.pull() # Bloqueia até a conclusão das medições
+
+            report = batch.report()
+            embedding = Task.process_results_batch(QRC_parameters, report, num_instances=len(xs_chunk))
+            dynamics.extend(embedding)
+
+        return np.array(dynamics)
