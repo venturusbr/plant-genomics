@@ -27,6 +27,11 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
+## Data
+
+The Aquila data required to reproduce the genome-scale results is provided as
+`dataset/Aquila_data.zip`. Unzip it before running the benchmark.
+
 ## Running the Benchmark
 
 Start Jupyter from the `benchmark` directory:
